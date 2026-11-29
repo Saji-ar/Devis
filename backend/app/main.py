@@ -35,6 +35,21 @@ class _BearerAuth:
         await self.app(scope, receive, send)
 
 
+class _McpTrailingSlash:
+    """Reecrit /mcp -> /mcp/ avant le routage. claude.ai retire le slash final de l'URL
+    du connecteur, or le sous-app MCP n'est servi qu'a /mcp/ (sinon 405)."""
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") == "http" and scope.get("path") == "/mcp":
+            scope = dict(scope)
+            scope["path"] = "/mcp/"
+            if scope.get("raw_path") == b"/mcp":
+                scope["raw_path"] = b"/mcp/"
+        await self.app(scope, receive, send)
+
+
 def _startup_scan() -> None:
     from .db import engine
     from sqlmodel import Session, select
@@ -62,6 +77,8 @@ app = FastAPI(title="Devis Traiteur", version="0.1.0", lifespan=lifespan)
 
 # Serveur MCP (outils devis/factures pour Claude), protege par jeton Bearer.
 app.mount("/mcp", _BearerAuth(mcp_server.mcp.streamable_http_app()))
+
+app.add_middleware(_McpTrailingSlash)
 
 app.add_middleware(
     CORSMiddleware,
