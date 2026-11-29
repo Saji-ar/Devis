@@ -9,6 +9,7 @@ from collections import Counter
 from datetime import date, timedelta
 
 from mcp.server.fastmcp import FastMCP
+from mcp.server.transport_security import TransportSecuritySettings
 from sqlmodel import Session, select
 
 from .db import engine
@@ -18,7 +19,16 @@ from . import facture_service, storage, excel_service
 
 # streamable_http_path="/" : l'app MCP sert a sa racine ; montee sous /mcp dans main.py,
 # l'URL publique est donc .../mcp (pas .../mcp/mcp).
-mcp = FastMCP("devis-traiteur", stateless_http=True, streamable_http_path="/")
+# transport_security : la protection anti-DNS-rebinding de FastMCP n'autorise que
+# localhost par defaut et renverrait "421 Invalid Host header" derriere notre nom de
+# domaine public. On la desactive : l'acces est deja protege par Cloudflare Tunnel +
+# le jeton Bearer (voir _BearerAuth dans main.py).
+mcp = FastMCP(
+    "devis-traiteur",
+    stateless_http=True,
+    streamable_http_path="/",
+    transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
+)
 
 
 def _lignes_from(raw) -> list[LigneDevis]:
