@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     # Fichier verrou de blocage (utilise quand .env n'est pas accessible, ex. Docker).
     # En Docker, placez-le dans un volume persistant (ex. /db/app_locked).
     lock_file: str = "app_locked"
+    # Jeton Bearer protegeant le serveur MCP (/mcp). Vide = reutilise le jeton du mot de
+    # passe (sha256). Definir un MCP_TOKEN dedie est recommande.
+    mcp_token: str = ""
 
     @property
     def devis_dir(self) -> Path:

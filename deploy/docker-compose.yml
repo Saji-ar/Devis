@@ -24,6 +24,7 @@ services:
       APP_ENABLED: "true"
       MAX_LOGIN_ATTEMPTS: "10"
       # APP_PASSWORD vient de deploy/.env
+      MCP_TOKEN: ${MCP_TOKEN:-}               # jeton du serveur MCP (/mcp) ; vide = jeton du mot de passe
     volumes:
       # Dossier OneDrive déjà synchronisé sur le Pi (contient templates/ et devis/).
       - "${DEVIS_DATA_DIR:?Définissez DEVIS_DATA_DIR dans deploy/.env}:/data"
