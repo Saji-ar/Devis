@@ -4,18 +4,21 @@ Expose via l'app FastAPI sous /mcp (transport streamable-http), protege par un
 jeton Bearer. Permet a Claude de naviguer dans l'historique, retrouver les prix
 habituels, et creer des devis / factures.
 """
+import base64
 import json
 from collections import Counter
 from datetime import date, timedelta
+from pathlib import Path
 
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
+from mcp.types import BlobResourceContents, EmbeddedResource
 from sqlmodel import Session, select
 
 from .db import engine
 from .models import Client, Devis, DevisVersion, Facture
 from .schemas import DevisData, FactureData, LigneDevis
-from . import facture_service, storage, excel_service
+from . import facture_service, storage, excel_service, pdf_service
 
 # streamable_http_path="/" : l'app MCP sert a sa racine ; montee sous /mcp dans main.py,
 # l'URL publique est donc .../mcp (pas .../mcp/mcp).
@@ -149,6 +152,68 @@ def get_devis(reference: str) -> dict:
             "version": last.version_no if last else 0,
             "ttc": last.montant_ttc if last else 0, "lignes": lignes,
         }
+
+
+# ============================ TELECHARGEMENT ============================
+
+_MIME = {
+    "pdf": "application/pdf",
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+}
+
+
+def _norm_format(fmt: str) -> str:
+    """'excel'/'xls'/'xlsx' -> 'xlsx', tout le reste -> 'pdf'."""
+    return "xlsx" if (fmt or "").lower() in ("excel", "xlsx", "xls") else "pdf"
+
+
+def _file_resource(path: Path, fmt: str) -> EmbeddedResource:
+    """Fichier -> contenu telechargeable (blob base64 + type MIME)."""
+    return EmbeddedResource(type="resource", resource=BlobResourceContents(
+        uri=f"file:///{path.name}", mimeType=_MIME[fmt],
+        blob=base64.b64encode(path.read_bytes()).decode(),
+    ))
+
+
+def _download(xlsx: Path, fmt: str):
+    """Renvoie le xlsx, ou le PDF (genere a la demande s'il manque)."""
+    if not xlsx.exists():
+        return {"error": f"Fichier introuvable sur le disque : {xlsx.name}"}
+    if fmt == "xlsx":
+        return _file_resource(xlsx, "xlsx")
+    pdf = storage.pdf_for(xlsx)
+    if not pdf.exists() and pdf_service.save_pdf_beside(xlsx) is None:
+        return {"error": "Echec de la generation du PDF"}
+    return _file_resource(pdf, "pdf")
+
+
+@mcp.tool()
+def telecharger_facture(numero: str, format: str = "pdf"):
+    """Telecharge le fichier d'une facture. format : 'pdf' (defaut) ou 'excel'.
+
+    Le PDF est genere a la demande s'il n'existe pas encore. Retourne le fichier
+    en contenu telechargeable (ou {error: ...} si la facture est introuvable).
+    """
+    with Session(engine) as s:
+        f = s.exec(select(Facture).where(Facture.numero == numero)).first()
+        if not f or not f.file_path:
+            return {"error": f"Facture {numero} introuvable"}
+        return _download(Path(f.file_path), _norm_format(format))
+
+
+@mcp.tool()
+def telecharger_devis(reference: str, format: str = "pdf"):
+    """Telecharge le fichier d'un devis (derniere version). format : 'pdf' (defaut)
+    ou 'excel'. Le PDF est genere a la demande s'il n'existe pas encore."""
+    with Session(engine) as s:
+        d = s.exec(select(Devis).where(Devis.reference == reference)).first()
+        if not d:
+            return {"error": f"Devis {reference} introuvable"}
+        last = s.exec(select(DevisVersion).where(DevisVersion.devis_id == d.id)
+                      .order_by(DevisVersion.version_no.desc())).first()
+        if not last or not last.file_path:
+            return {"error": f"Aucun fichier pour le devis {reference}"}
+        return _download(Path(last.file_path), _norm_format(format))
 
 
 # ============================ PRIX HABITUELS ============================
