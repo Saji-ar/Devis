@@ -7,7 +7,14 @@ Installation Pi : sudo apt-get install libreoffice-calc
 import shutil
 import subprocess
 import tempfile
+import threading
 from pathlib import Path
+
+# Profil LibreOffice PERSISTANT (reutilise entre conversions) : evite le bootstrap d'un
+# nouveau profil a chaque appel (~1-2 s gagnees). Un verrou serialise les conversions
+# pour que le profil partage reste sain (usage mono-utilisateur).
+_LO_PROFILE = Path(tempfile.gettempdir()) / "devis_lo_profile"
+_LO_LOCK = threading.Lock()
 
 
 def _find_soffice() -> str:
@@ -35,12 +42,13 @@ def xlsx_to_pdf(xlsx_path: Path, out_dir: Path | None = None) -> Path:
     out_dir = Path(out_dir) if out_dir else xlsx_path.parent
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    # Profil utilisateur temporaire pour eviter les conflits d'instances concurrentes.
-    with tempfile.TemporaryDirectory() as profile:
+    # Profil persistant + verrou : conversions plus rapides et serialisees (pas de conflit).
+    _LO_PROFILE.mkdir(parents=True, exist_ok=True)
+    with _LO_LOCK:
         result = subprocess.run(
             [
                 soffice, "--headless", "--norestore",
-                f"-env:UserInstallation=file://{profile}",
+                f"-env:UserInstallation=file://{_LO_PROFILE}",
                 "--convert-to", "pdf", "--outdir", str(out_dir),
                 str(xlsx_path),
             ],

@@ -52,8 +52,12 @@ def next_numero(session: Session) -> str:
 
 # ---------- Ecriture d'une facture ----------
 
-def save_facture(session: Session, facture: Facture, data: FactureData) -> Facture:
-    """Ecrit (ou remplace) le fichier .xlsx de la facture et met a jour la base + le suivi."""
+def save_facture(session: Session, facture: Facture, data: FactureData, generate_pdf: bool = True) -> Facture:
+    """Ecrit (ou remplace) le fichier .xlsx de la facture et met a jour la base + le suivi.
+
+    generate_pdf=False (creation initiale) : on saute la conversion PDF (lente) ; le PDF
+    sera genere au premier vrai enregistrement.
+    """
     data.numero = facture.numero
     client = session.get(Client, facture.client_id)
     if client:
@@ -65,7 +69,8 @@ def save_facture(session: Session, facture: Facture, data: FactureData) -> Factu
 
     path = storage.facture_path(facture.numero)
     excel_service.write_facture(data, path)
-    pdf_service.save_pdf_beside(path)   # PDF sauvegarde a cote (OneDrive) a l'enregistrement
+    if generate_pdf:
+        pdf_service.save_pdf_beside(path)   # PDF sauvegarde a cote (OneDrive) a l'enregistrement
 
     facture.file_path = str(path)
     facture.file_hash = storage.file_hash(path)
@@ -106,7 +111,7 @@ def create_from_devis(session: Session, devis: Devis) -> Facture:
         date_prestation=date.fromisoformat(date_prestation) if date_prestation else None,
         lignes=lignes,
     )
-    save_facture(session, facture, fdata)
+    save_facture(session, facture, fdata, generate_pdf=False)  # PDF au 1er enregistrement
 
     devis.statut = "facturé"
     session.add(devis); session.commit()

@@ -46,10 +46,11 @@ def create_facture(payload: FactureCreate, session: Session = Depends(get_sessio
     )
     session.add(facture); session.commit(); session.refresh(facture)
     # Ecrit un fichier initial (vide de lignes) pour materialiser la facture.
+    # generate_pdf=False : creation rapide ; le PDF se fera au premier "Enregistrer".
     facture_service.save_facture(session, facture, FactureData(
         numero=numero, date_facture=facture.date_facture, date_echeance=facture.date_echeance,
         date_prestation=payload.date_prestation,
-    ))
+    ), generate_pdf=False)
     return facture
 
 
